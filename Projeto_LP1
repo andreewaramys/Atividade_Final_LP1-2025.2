@@ -1,0 +1,463 @@
+#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// ----- Classe Exercicio (base abstrata) -----
+class Exercicio {
+protected:
+    int id;
+    string nome;
+    bool ativo;
+    static int proximoId;
+public:
+    Exercicio(const string &n) : nome(n), ativo(true) {
+        id = proximoId++;
+    }
+    // Construtor para leitura de arquivo (força o ID)
+    Exercicio(int idExistente, const string &n, bool status) : id(idExistente), nome(n), ativo(status) {
+        if (idExistente >= proximoId) proximoId = idExistente + 1;
+    }
+    virtual ~Exercicio() {}
+    int getId() const { return id; }
+    string getNome() const { return nome; }
+    bool isAtivo() const { return ativo; }
+    void setAtivo(bool a) { ativo = a; }
+
+    virtual double calcularTempoMinutos() const = 0; // em minutos
+    virtual double calcularCalorias() const = 0;
+    virtual int tipo() const = 0; // 1 = Cardio, 2 = Forca
+    virtual string exibirDetalhesLinha() const = 0; // linha curta para listagem / arquivo
+    virtual string salvarLinhaArquivo() const = 0;   // formato para exercicios.txt
+};
+
+// inicialização estática
+int Exercicio::proximoId = 1;
+
+// ----- Cardio -----
+class Cardio : public Exercicio {
+    int duracaoMin; // minutos
+    double calPorMin;
+public:
+    Cardio(const string &n, int dur, double calpm) : Exercicio(n), duracaoMin(dur), calPorMin(calpm) {}
+    Cardio(int idExistente, const string &n, int dur, double calpm, bool status)
+        : Exercicio(idExistente, n, status), duracaoMin(dur), calPorMin(calpm) {}
+
+    double calcularTempoMinutos() const override {
+        return (double)duracaoMin;
+    }
+    double calcularCalorias() const override {
+        return duracaoMin * calPorMin;
+    }
+    int tipo() const override { return 1; }
+
+    string exibirDetalhesLinha() const override {
+        // tipo, id, nome, dur, calpormin, status
+        ostringstream oss;
+        oss << "Cardio | ID " << id << " | " << nome << " | " << duracaoMin << " min | " << calPorMin << " cal/min | " << (ativo ? "Ativo" : "Inativo");
+        return oss.str();
+    }
+    string salvarLinhaArquivo() const override {
+        ostringstream oss;
+        oss << "1;" << id << ";" << nome << ";" << duracaoMin << ";" << fixed << setprecision(2) << calPorMin << ";" << (ativo ? 1 : 0);
+        return oss.str();
+    }
+};
+
+// ----- Forca -----
+class Forca : public Exercicio {
+    double cargaKg;
+    int series;
+    int repeticoes;
+    int descansoSeg;
+public:
+    Forca(const string &n, double carga, int s, int r, int descanso)
+        : Exercicio(n), cargaKg(carga), series(s), repeticoes(r), descansoSeg(descanso) {}
+    Forca(int idExistente, const string &n, double carga, int s, int r, int descanso, bool status)
+        : Exercicio(idExistente, n, status), cargaKg(carga), series(s), repeticoes(r), descansoSeg(descanso) {}
+
+    double calcularTempoMinutos() const override {
+        // (Séries × Repetições × 3 seg) + (Séries × Tempo de Descanso) -> em segundos -> dividir por 60
+        double totalSeg = (double)series * repeticoes * 3.0 + (double)series * descansoSeg;
+        return totalSeg / 60.0;
+    }
+    double calcularCalorias() const override {
+        // Séries × Repetições × Carga × 0.15
+        return series * repeticoes * cargaKg * 0.15;
+    }
+    int tipo() const override { return 2; }
+
+    string exibirDetalhesLinha() const override {
+        ostringstream oss;
+        oss << "Forca  | ID " << id << " | " << nome << " | " << cargaKg << " kg | " << series << "x" << repeticoes
+            << " | descanso " << descansoSeg << " seg | " << (ativo ? "Ativo" : "Inativo");
+        return oss.str();
+    }
+    string salvarLinhaArquivo() const override {
+        ostringstream oss;
+        oss << "2;" << id << ";" << nome << ";" << fixed << setprecision(2) << cargaKg << ";" << series << ";" << repeticoes << ";" << descansoSeg << ";" << (ativo ? 1 : 0);
+        return oss.str();
+    }
+};
+
+// ----- FichaDeTreino -----
+class Ficha {
+    int id;
+    string nome;
+    vector<int> idsExercicios; // armazenamos IDs para facilitar persistência
+    static int proximoIdFicha;
+public:
+    Ficha(const string &n) : nome(n) { id = proximoIdFicha++; }
+    Ficha(int idExistente, const string &n, const vector<int> &ids) : id(idExistente), nome(n), idsExercicios(ids) {
+        if (idExistente >= proximoIdFicha) proximoIdFicha = idExistente + 1;
+    }
+    int getId() const { return id; }
+    string getNome() const { return nome; }
+    const vector<int>& getIds() const { return idsExercicios; }
+
+    void adicionarExercicio(int idEx) { idsExercicios.push_back(idEx); }
+
+    // calcula usando a lista de exercicios disponível (procura por ID)
+    pair<double,double> calcularTotais(const vector<unique_ptr<Exercicio>> &exercicios) const {
+        double tempo = 0.0;
+        double calorias = 0.0;
+        for (int exId : idsExercicios) {
+            for (const auto &p : exercicios) {
+                if (p->getId() == exId) {
+                    tempo += p->calcularTempoMinutos();
+                    calorias += p->calcularCalorias();
+                    break;
+                }
+            }
+        }
+        return {tempo, calorias};
+    }
+
+    string exibirResumo(const vector<unique_ptr<Exercicio>> &exercicios) const {
+        ostringstream oss;
+        oss << "Ficha ID " << id << " | " << nome << "\n";
+        for (int exId : idsExercicios) {
+            bool achou = false;
+            for (const auto &p : exercicios) {
+                if (p->getId() == exId) {
+                    oss << "  - " << p->exibirDetalhesLinha() << "\n";
+                    achou = true;
+                    break;
+                }
+            }
+            if (!achou) oss << "  - Exercício ID " << exId << " (não encontrado)\n";
+        }
+        auto tot = calcularTotais(exercicios);
+        oss << "  > Totais: Tempo = " << fixed << setprecision(2) << tot.first << " min | Calorias = " << tot.second << "\n";
+        return oss.str();
+    }
+
+    string salvarLinhaArquivo() const {
+        ostringstream oss;
+        oss << id << ";" << nome << ";" << idsExercicios.size();
+        for (int exId : idsExercicios) oss << ";" << exId;
+        return oss.str();
+    }
+};
+
+int Ficha::proximoIdFicha = 1;
+
+// ----- Historico -----
+struct Registro {
+    string dataHora; // "DD/MM/AAAA HH:MM:SS"
+    int idFicha;
+    string nomeFicha;
+    double tempoTotal;
+    double caloriasTotal;
+    string salvarLinha() const {
+        ostringstream oss;
+        oss << dataHora << ";" << idFicha << ";" << nomeFicha << ";" << fixed << setprecision(2) << tempoTotal << ";" << caloriasTotal;
+        return oss.str();
+    }
+};
+
+// ----- Utilitários de tempo -----
+string agoraFormatado() {
+    time_t t = time(nullptr);
+    tm localtm;
+#if defined(_WIN32) || defined(_WIN64)
+    localtime_s(&localtm, &t);
+#else
+    localtime_r(&t, &localtm);
+#endif
+    char buf[64];
+    strftime(buf, sizeof(buf), "%d/%m/%Y %H:%M:%S", &localtm);
+    return string(buf);
+}
+
+// ----- Funções de I/O de arquivos -----
+void salvarExerciciosArquivo(const string &nomeArquivo, const vector<unique_ptr<Exercicio>> &exs) {
+    ofstream ofs(nomeArquivo);
+    if (!ofs) return;
+    for (const auto &p : exs) {
+        ofs << p->salvarLinhaArquivo() << "\n";
+    }
+}
+
+void salvarFichasArquivo(const string &nomeArquivo, const vector<Ficha> &fichas) {
+    ofstream ofs(nomeArquivo);
+    if (!ofs) return;
+    for (const auto &f : fichas) {
+        ofs << f.salvarLinhaArquivo() << "\n";
+    }
+}
+
+void salvarHistoricoArquivo(const string &nomeArquivo, const vector<Registro> &reg) {
+    ofstream ofs(nomeArquivo);
+    if (!ofs) return;
+    for (const auto &r : reg) {
+        ofs << r.salvarLinha() << "\n";
+    }
+}
+
+void carregarExerciciosArquivo(const string &nomeArquivo, vector<unique_ptr<Exercicio>> &exs) {
+    ifstream ifs(nomeArquivo);
+    if (!ifs) return;
+    string linha;
+    while (getline(ifs, linha)) {
+        if (linha.empty()) continue;
+        // split by ';'
+        vector<string> parts;
+        string cur;
+        for (char c : linha) {
+            if (c == ';') {
+                parts.push_back(cur); cur.clear();
+            } else cur.push_back(c);
+        }
+        parts.push_back(cur);
+        if (parts.size() < 6) continue; // formato mínimo
+        int tipo = stoi(parts[0]);
+        int id = stoi(parts[1]);
+        string nome = parts[2];
+        if (tipo == 1) {
+            // Cardio: 1;ID;NOME;DURACAO;CALORIAS_POR_MIN;STATUS
+            int dur = stoi(parts[3]);
+            double calpm = stod(parts[4]);
+            bool status = (stoi(parts[5]) == 1);
+            exs.emplace_back(new Cardio(id, nome, dur, calpm, status));
+        } else if (tipo == 2) {
+            // Forca: 2;ID;NOME;CARGA;SERIES;REPETICOES;DESCANSO;STATUS
+            if (parts.size() < 8) continue;
+            double carga = stod(parts[3]);
+            int s = stoi(parts[4]);
+            int r = stoi(parts[5]);
+            int descanso = stoi(parts[6]);
+            bool status = (stoi(parts[7]) == 1);
+            exs.emplace_back(new Forca(id, nome, carga, s, r, descanso, status));
+        }
+    }
+}
+
+void carregarFichasArquivo(const string &nomeArquivo, vector<Ficha> &fichas) {
+    ifstream ifs(nomeArquivo);
+    if (!ifs) return;
+    string linha;
+    while (getline(ifs, linha)) {
+        if (linha.empty()) continue;
+        vector<string> parts;
+        string cur;
+        for (char c : linha) {
+            if (c == ';') { parts.push_back(cur); cur.clear(); }
+            else cur.push_back(c);
+        }
+        parts.push_back(cur);
+        if (parts.size() < 3) continue;
+        int id = stoi(parts[0]);
+        string nome = parts[1];
+        int total = stoi(parts[2]);
+        vector<int> ids;
+        for (int i = 0; i < total; ++i) {
+            if (3 + i < (int)parts.size()) ids.push_back(stoi(parts[3 + i]));
+        }
+        fichas.emplace_back(id, nome, ids);
+    }
+}
+
+void carregarHistoricoArquivo(const string &nomeArquivo, vector<Registro> &reg) {
+    ifstream ifs(nomeArquivo);
+    if (!ifs) return;
+    string linha;
+    while (getline(ifs, linha)) {
+        if (linha.empty()) continue;
+        // formato: DATA;ID_FICHA;NOME_FICHA;TEMPO_TOTAL;CALORIAS_TOTAL
+        vector<string> parts;
+        string cur;
+        for (char c : linha) {
+            if (c == ';') { parts.push_back(cur); cur.clear(); } else cur.push_back(c);
+        }
+        parts.push_back(cur);
+        if (parts.size() < 5) continue;
+        Registro r;
+        r.dataHora = parts[0];
+        r.idFicha = stoi(parts[1]);
+        r.nomeFicha = parts[2];
+        r.tempoTotal = stod(parts[3]);
+        r.caloriasTotal = stod(parts[4]);
+        reg.push_back(r);
+    }
+}
+
+// ----- Funções do menu (simplificadas) -----
+void listarExercicios(const vector<unique_ptr<Exercicio>> &exs, bool mostrarInativos=false) {
+    cout << "=== Lista de Exercícios ===\n";
+    for (const auto &p : exs) {
+        if (!mostrarInativos && !p->isAtivo()) continue;
+        cout << p->exibirDetalhesLinha() << "\n";
+    }
+    cout << "==========================\n";
+}
+
+Exercicio* procurarExercicioPorId(vector<unique_ptr<Exercicio>> &exs, int id) {
+    for (auto &p : exs) if (p->getId() == id) return p.get();
+    return nullptr;
+}
+
+Ficha* procurarFichaPorId(vector<Ficha> &fichas, int id) {
+    for (auto &f : fichas) if (f.getId() == id) return &f;
+    return nullptr;
+}
+
+void menuGerenciarExercicios(vector<unique_ptr<Exercicio>> &exs) {
+    while (true) {
+        cout << "\n-- Gerenciar Banco de Exercícios --\n";
+        cout << "1. Cadastrar\n2. Listar ativos\n3. Listar todos\n4. Excluir lógico\n0. Voltar\n> ";
+        int op; if (!(cin >> op)) { cin.clear(); string dummy; getline(cin, dummy); continue; }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        if (op == 0) break;
+        if (op == 1) {
+            cout << "Tipo (1=Cardio, 2=Forca): ";
+            int t; if (!(cin >> t)) { cin.clear(); string dum; getline(cin,dum); continue; }
+            cin.ignore();
+            if (t == 1) {
+                cout << "Nome: "; string nome; getline(cin, nome);
+                cout << "Duracao (min): "; int dur; cin >> dur;
+                cout << "Calorias por min (ex: 12.5): "; double cpm; cin >> cpm;
+                exs.emplace_back(new Cardio(nome, dur, cpm));
+                cout << "Cardio cadastrado.\n";
+            } else if (t == 2) {
+                cout << "Nome: "; string nome; getline(cin, nome);
+                cout << "Carga (kg): "; double carga; cin >> carga;
+                cout << "Series: "; int s; cin >> s;
+                cout << "Repeticoes: "; int r; cin >> r;
+                cout << "Descanso (segundos): "; int d; cin >> d;
+                exs.emplace_back(new Forca(nome, carga, s, r, d));
+                cout << "Forca cadastrado.\n";
+            } else cout << "Tipo invalido.\n";
+        } else if (op == 2) {
+            listarExercicios(exs, false);
+        } else if (op == 3) {
+            listarExercicios(exs, true);
+        } else if (op == 4) {
+            cout << "Digite o ID do exercicio para marcar como Inativo: ";
+            int id; cin >> id;
+            Exercicio* e = procurarExercicioPorId(exs, id);
+            if (e) { e->setAtivo(false); cout << "Exercicio marcado como Inativo.\n"; }
+            else cout << "ID nao encontrado.\n";
+        } else cout << "Opcao invalida.\n";
+    }
+}
+
+void menuGerenciarFichas(vector<unique_ptr<Exercicio>> &exs, vector<Ficha> &fichas) {
+    while (true) {
+        cout << "\n-- Gerenciar Fichas de Treino --\n";
+        cout << "1. Criar ficha\n2. Adicionar exercicio a ficha\n3. Visualizar fichas\n0. Voltar\n> ";
+        int op; if (!(cin >> op)) { cin.clear(); string dum; getline(cin,dum); continue; }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        if (op == 0) break;
+        if (op == 1) {
+            cout << "Nome da ficha: "; string nome; getline(cin, nome);
+            fichas.emplace_back(nome);
+            cout << "Ficha criada.\n";
+        } else if (op == 2) {
+            cout << "Escolha ID da ficha: ";
+            int idF; cin >> idF;
+            Ficha* f = procurarFichaPorId(fichas, idF);
+            if (!f) { cout << "Ficha nao encontrada.\n"; continue; }
+            listarExercicios(exs, false);
+            cout << "Escolha ID do exercicio para adicionar: ";
+            int idEx; cin >> idEx;
+            Exercicio* e = procurarExercicioPorId(exs, idEx);
+            if (!e) { cout << "Exercicio nao encontrado.\n"; continue; }
+            f->adicionarExercicio(idEx);
+            cout << "Exercicio adicionado.\n";
+        } else if (op == 3) {
+            cout << "\n=== Fichas Cadastradas ===\n";
+            for (const auto &f : fichas) {
+                cout << f.exibirResumo(exs);
+            }
+            cout << "=========================\n";
+        } else cout << "Opcao invalida.\n";
+    }
+}
+
+void registrarExecucao(vector<unique_ptr<Exercicio>> &exs, vector<Ficha> &fichas, vector<Registro> &hist) {
+    cout << "Escolha ID da ficha realizada: ";
+    int idF; cin >> idF;
+    Ficha* f = procurarFichaPorId(fichas, idF);
+    if (!f) { cout << "Ficha nao encontrada.\n"; return; }
+    auto tot = f->calcularTotais(exs);
+    Registro r;
+    r.dataHora = agoraFormatado();
+    r.idFicha = f->getId();
+    r.nomeFicha = f->getNome();
+    r.tempoTotal = tot.first;
+    r.caloriasTotal = tot.second;
+    hist.push_back(r);
+    cout << "Registro salvo: " << r.dataHora << " | Tempo " << fixed << setprecision(2) << r.tempoTotal << " min | Calorias " << r.caloriasTotal << "\n";
+}
+
+void consultarHistorico(const vector<Registro> &hist) {
+    cout << "\n=== Historico de Execucoes ===\n";
+    for (const auto &r : hist) {
+        cout << r.dataHora << " | Ficha ID " << r.idFicha << " | " << r.nomeFicha << " | Tempo " << fixed << setprecision(2) << r.tempoTotal << " min | Calorias " << r.caloriasTotal << "\n";
+    }
+    cout << "==============================\n";
+}
+
+// ----- Programa principal -----
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    vector<unique_ptr<Exercicio>> exercicios;
+    vector<Ficha> fichas;
+    vector<Registro> historico;
+
+    // carregar arquivos se existirem
+    carregarExerciciosArquivo("exercicios.txt", exercicios);
+    carregarFichasArquivo("fichas.txt", fichas);
+    carregarHistoricoArquivo("historico.txt", historico);
+
+    while (true) {
+        cout << "\n=== SGTP - Sistema de Gestao de Treinos Pessoais ===\n";
+        cout << "1. Gerenciar Banco de Exercicios\n2. Gerenciar Fichas de Treino\n3. Registrar Execucao\n4. Consultar Historico\n0. Sair\n> ";
+        int op;
+        if (!(cin >> op)) { cin.clear(); string dum; getline(cin, dum); continue; }
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');
+        if (op == 0) {
+            // salvar tudo e sair
+            salvarExerciciosArquivo("exercicios.txt", exercicios);
+            salvarFichasArquivo("fichas.txt", fichas);
+            salvarHistoricoArquivo("historico.txt", historico);
+            cout << "Dados salvos. Saindo...\n";
+            break;
+        } else if (op == 1) {
+            menuGerenciarExercicios(exercicios);
+        } else if (op == 2) {
+            menuGerenciarFichas(exercicios, fichas);
+        } else if (op == 3) {
+            registrarExecucao(exercicios, fichas, historico);
+        } else if (op == 4) {
+            consultarHistorico(historico);
+        } else {
+            cout << "Opcao invalida.\n";
+        }
+    }
+
+    return 0;
+}
+
